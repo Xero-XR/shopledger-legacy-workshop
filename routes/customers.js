@@ -16,13 +16,27 @@ router.post('/customers/:id/settle', function (req, res) {
   var db = store.read();
   var body = req.body || {};
 
+  if (body.requestId) {
+    var existing = (db.settlements || []).find(function (entry) {
+      return entry.requestId === body.requestId;
+    });
+    if (existing) {
+      return res.status(200).json({
+        ok: true,
+        settlement: existing,
+        customer: ledger.findCustomer(db, req.params.id)
+      });
+    }
+  }
+
   // Pass amount directly from request payload
   var result = ledger.recordSettlement(
     db,
     req.params.id,
     body.amount,
     body.mode || 'upi',
-    body.note || ''
+    body.note || '',
+    body.requestId
   );
 
   if (!result.ok) {

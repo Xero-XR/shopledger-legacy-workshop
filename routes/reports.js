@@ -29,6 +29,10 @@ router.post('/pricing/preview', function (req, res) {
   var resolved = [];
 
   for (var i = 0; i < rawItems.length; i++) {
+    var quantity = Number(rawItems[i].qty);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return res.status(400).json({ error: 'Quantity must be a positive whole number' });
+    }
     var p = null;
     for (var j = 0; j < db.products.length; j++) {
       if (db.products[j].id == rawItems[i].id) {
@@ -36,14 +40,17 @@ router.post('/pricing/preview', function (req, res) {
         break;
       }
     }
-    if (p && rawItems[i].qty > 0) {
+    if (p) {
       resolved.push({
         id: p.id,
         name: p.name,
         hsn: p.hsn,
+        gstRate: p.gstRate,
         price: p.price,
-        qty: Number(rawItems[i].qty)
+        qty: quantity
       });
+    } else {
+      return res.status(400).json({ error: 'Unknown product ID ' + rawItems[i].id });
     }
   }
 

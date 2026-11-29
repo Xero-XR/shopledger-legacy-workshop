@@ -31,6 +31,13 @@ router.post('/orders', function (req, res) {
   var body = req.body || {};
   var items = [];
 
+  if (body.requestId) {
+    var existingOrder = db.orders.find(function (order) {
+      return order.requestId === body.requestId;
+    });
+    if (existingOrder) return res.status(200).json(existingOrder);
+  }
+
   if (!body.items || !body.items.length) {
     return res.status(400).json({ error: 'Pick at least one item to place an order' });
   }
@@ -40,8 +47,10 @@ router.post('/orders', function (req, res) {
     if (!p) {
       return res.status(400).json({ error: 'Unknown product ID ' + body.items[i].id });
     }
-    var q = parseInt(body.items[i].qty, 10);
-    if (!q || q < 1) q = 1;
+    var q = Number(body.items[i].qty);
+    if (!Number.isInteger(q) || q < 1) {
+      return res.status(400).json({ error: 'Quantity must be a positive whole number' });
+    }
 
     // Note: hsn is stored on line items; tax slab is resolved via lib/tax.js
     items.push({
@@ -49,6 +58,7 @@ router.post('/orders', function (req, res) {
       sku: p.sku,
       name: p.name,
       hsn: p.hsn,
+      gstRate: p.gstRate,
       price: p.price,
       qty: q
     });
@@ -70,6 +80,10 @@ router.post('/orders', function (req, res) {
 
   var totals = pricing.computeTotals(items, rawCoupon);
   var paymentMode = (body.paymentMode || 'cash').toLowerCase();
+  var status = body.status || 'completed';
+  if (status !== 'completed' && status !== 'pending') {
+    return res.status(400).json({ error: 'Initial order status must be completed or pending' });
+  }
   var customerName = (body.customer || '').trim() || 'Walk-in';
   var customerId = body.customerId ? Number(body.customerId) : null;
 
@@ -96,7 +110,8 @@ router.post('/orders', function (req, res) {
     customer: customerName,
     customerId: customerId,
     paymentMode: paymentMode,
-    status: body.status || 'completed',
+    status: status,
+    requestId: body.requestId || null,
     items: items,
     coupon: rawCoupon,
     subtotal: totals.subtotal,
