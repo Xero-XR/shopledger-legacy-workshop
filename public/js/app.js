@@ -2,6 +2,9 @@ var allProducts = [];
 var cartQuantities = {}; // productId -> qty
 var activeCategory = 'all';
 var customersList = [];
+var cartPreviewVersion = 0;
+var currentOrderRequestId = null;
+var currentSettlementRequestId = null;
 
 function get(url, cb) {
   var x = new XMLHttpRequest();
@@ -28,6 +31,9 @@ function post(url, data, cb) {
       parsed = { error: x.responseText || 'Request failed' };
     }
     cb(x.status, parsed);
+  };
+  x.onerror = function () {
+    cb(0, { error: 'Network request failed. Check your connection and try again.' });
   };
   x.send(JSON.stringify(data));
 }
@@ -161,6 +167,7 @@ function getSelectedCartItems() {
 }
 
 function updateCartPreview() {
+  var previewVersion = ++cartPreviewVersion;
   var items = getSelectedCartItems();
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
@@ -196,6 +203,7 @@ function updateCartPreview() {
   listEl.innerHTML = miniHtml;
 
   post('/api/pricing/preview', { items: items, coupon: couponCode }, function (status, res) {
+    if (previewVersion !== cartPreviewVersion) return;
     if (!res || !res.totals) return;
     var t = res.totals;
     document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
@@ -499,6 +507,8 @@ document.getElementById('clear-cart').onclick = function () {
 };
 
 document.getElementById('place').onclick = function () {
+  var placeButton = document.getElementById('place');
+  if (placeButton.disabled) return;
   var items = getSelectedCartItems();
   var msg = document.getElementById('msg');
   if (!items.length) {
@@ -509,6 +519,7 @@ document.getElementById('place').onclick = function () {
 
   var selectedCustId = document.getElementById('customer-select').value;
   var payload = {
+    requestId: currentOrderRequestId || (currentOrderRequestId = createRequestId()),
     items: items,
     customerId: selectedCustId ? Number(selectedCustId) : null,
     customer: document.getElementById('customer').value,
@@ -517,9 +528,12 @@ document.getElementById('place').onclick = function () {
     coupon: document.getElementById('coupon').value
   };
 
+  placeButton.disabled = true;
   post('/api/orders', payload, function (status, res) {
-    if (status === 201) {
+    placeButton.disabled = false;
+    if (status === 201 || status === 200) {
       cartQuantities = {};
+      currentOrderRequestId = null;
       msg.className = 'ok';
       msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
         ' &middot; <a href="/orders/' + res.id + '/invoice" target="_blank">Open GST Invoice &nearr;</a>';
@@ -547,18 +561,24 @@ document.getElementById('btn-reset-orders').onclick = function () {
 };
 
 document.getElementById('btn-record-settlement').onclick = function () {
+  var settleButton = document.getElementById('btn-record-settlement');
+  if (settleButton.disabled) return;
   var custId = document.getElementById('settle-customer').value;
   var amount = document.getElementById('settle-amount').value; // string from input
   var mode = document.getElementById('settle-mode').value;
   var note = document.getElementById('settle-note').value;
   var khataMsg = document.getElementById('khata-msg');
 
+  settleButton.disabled = true;
   post('/api/customers/' + custId + '/settle', {
+    requestId: currentSettlementRequestId || (currentSettlementRequestId = createRequestId()),
     amount: amount,
     mode: mode,
     note: note
   }, function (status, res) {
-    if (status === 201) {
+    settleButton.disabled = false;
+    if (status === 201 || status === 200) {
+      currentSettlementRequestId = null;
       khataMsg.className = 'ok';
       khataMsg.textContent = 'Recorded settlement for ' + res.customer.name + '. Updated balance: ' + fmtMoney(res.customer.balance);
       document.getElementById('settle-amount').value = '';
@@ -571,6 +591,11 @@ document.getElementById('btn-record-settlement').onclick = function () {
     }
   });
 };
+
+function createRequestId() {
+  if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
 
 // Initial boot
 loadProducts();
